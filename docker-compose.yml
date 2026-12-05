@@ -1,0 +1,68 @@
+# 本地 UDP 联调：1 个发端 + 3 个接收端。
+# 数据面走 UDP（默认组播 239.255.42.99:5000），控制面走各服务 FastAPI HTTP。
+# 若你的 Docker 网络环境不支持组播，可把 UDP_MODE 改为 unicast
+# （compose 中已备好 UNICAST_TARGETS，直接切换两个变量即可）。
+services:
+  receiver-r1:
+    build: .
+    command: uvicorn app.receiver:app --host 0.0.0.0 --port 8000
+    environment:
+      RECEIVER_ID: r1
+      UDP_MODE: multicast
+      MCAST_GROUP: 239.255.42.99
+      UDP_PORT: "5000"
+      SEND_BIND_PORT: "5101"
+      SENDER_REPLY: sender:5005
+      UNICAST_TARGETS: '{"r1":["receiver-r1",5000],"r2":["receiver-r2",5000],"r3":["receiver-r3",5000]}'
+    ports:
+      - "8001:8000"
+
+  receiver-r2:
+    build: .
+    command: uvicorn app.receiver:app --host 0.0.0.0 --port 8000
+    environment:
+      RECEIVER_ID: r2
+      UDP_MODE: multicast
+      MCAST_GROUP: 239.255.42.99
+      UDP_PORT: "5000"
+      SEND_BIND_PORT: "5102"
+      SENDER_REPLY: sender:5005
+      UNICAST_TARGETS: '{"r1":["receiver-r1",5000],"r2":["receiver-r2",5000],"r3":["receiver-r3",5000]}'
+    ports:
+      - "8002:8000"
+
+  receiver-r3:
+    build: .
+    command: uvicorn app.receiver:app --host 0.0.0.0 --port 8000
+    environment:
+      RECEIVER_ID: r3
+      UDP_MODE: multicast
+      MCAST_GROUP: 239.255.42.99
+      UDP_PORT: "5000"
+      SEND_BIND_PORT: "5103"
+      SENDER_REPLY: sender:5005
+      UNICAST_TARGETS: '{"r1":["receiver-r1",5000],"r2":["receiver-r2",5000],"r3":["receiver-r3",5000]}'
+    ports:
+      - "8003:8000"
+
+  sender:
+    build: .
+    command: uvicorn app.sender:app --host 0.0.0.0 --port 8000
+    depends_on:
+      - receiver-r1
+      - receiver-r2
+      - receiver-r3
+    environment:
+      UDP_MODE: multicast
+      MCAST_GROUP: 239.255.42.99
+      UDP_PORT: "5000"
+      SEND_BIND_PORT: "5005"
+      RECEIVER_BASE_URLS: '{"r1":"http://receiver-r1:8000","r2":"http://receiver-r2:8000","r3":"http://receiver-r3:8000"}'
+      UNICAST_TARGETS: '{"r1":["receiver-r1",5000],"r2":["receiver-r2",5000],"r3":["receiver-r3",5000]}'
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
